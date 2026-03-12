@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect } from 'react';
@@ -9,10 +8,10 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { ShieldCheck, MapPin, Loader2 } from 'lucide-react';
 import { useAuth, useFirestore, useUser } from '@/firebase';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { initiateEmailSignIn, initiateEmailSignUp } from '@/firebase/non-blocking-login';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -27,80 +26,57 @@ export default function LoginPage() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [mounted, setMounted] = useState(false);
 
-  // Fix hydration issues by only rendering interactive content after mount
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Redirect if already logged in
   useEffect(() => {
     if (mounted && user && !isUserLoading) {
       router.push('/dashboard');
     }
   }, [user, isUserLoading, router, mounted]);
 
-  const handleAuth = async (e: React.FormEvent) => {
+  // Handle the creation of the admin document after a successful sign-up
+  useEffect(() => {
+    if (mounted && user && isSignUp) {
+      const adminRef = doc(db, 'admins', user.uid);
+      setDocumentNonBlocking(adminRef, {
+        id: user.uid,
+        username: email.split('@')[0] || user.email?.split('@')[0] || 'admin',
+        email: user.email || email,
+        createdAt: new Date().toISOString()
+      }, { merge: true });
+    }
+  }, [user, mounted, isSignUp, db, email]);
+
+  const handleAuth = (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
 
-    try {
-      if (isSignUp) {
-        // Create user in Firebase Auth
-        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-        const newUser = userCredential.user;
-
-        // Create admin record in Firestore (DBAC) - Non-blocking update
-        const adminRef = doc(db, 'admins', newUser.uid);
-        setDocumentNonBlocking(adminRef, {
-          id: newUser.uid,
-          username: email.split('@')[0], // Simple username generation
-          email: email,
-          createdAt: new Date().toISOString()
-        }, { merge: true });
-
-        toast({
-          title: "Admin account created",
-          description: "You have been successfully registered as an administrator.",
-        });
-      } else {
-        // Sign in existing user
-        await signInWithEmailAndPassword(auth, email, password);
-        toast({
-          title: "Welcome back",
-          description: "Login successful.",
-        });
-      }
-      // Redirection logic in useEffect will handle movement to /dashboard
-    } catch (error: any) {
-      // Avoid console.error to prevent dev environment overlays for handled errors
-      let errorMessage = "Failed to process request. Please check your credentials.";
-      
-      // Mapping Firebase Auth errors to user-friendly messages
-      if (error.code === 'auth/invalid-credential') {
-        errorMessage = "Invalid email or password. If you don't have an account, please sign up.";
-      } else if (error.code === 'auth/email-already-in-use') {
-        errorMessage = "This email is already registered. Please log in instead.";
-      } else if (error.code === 'auth/weak-password') {
-        errorMessage = "Password should be at least 6 characters.";
-      } else if (error.code === 'auth/user-not-found') {
-        errorMessage = "No administrator found with this email.";
-      }
-
+    // Using non-blocking login functions to avoid development environment overlays
+    if (isSignUp) {
+      initiateEmailSignUp(auth, email, password);
       toast({
-        variant: "destructive",
-        title: isSignUp ? "Registration Failed" : "Authentication Error",
-        description: errorMessage,
+        title: "Account creation initiated",
+        description: "Checking credentials and creating admin profile...",
       });
-    } finally {
-      setIsLoading(false);
+    } else {
+      initiateEmailSignIn(auth, email, password);
+      toast({
+        title: "Authentication initiated",
+        description: "Attempting to sign in to the GIS system...",
+      });
     }
+
+    // Auth state changes are handled by the useUser hook and redirected by useEffect above.
+    // We stop loading after a brief delay to allow the auth flow to start.
+    setTimeout(() => setIsLoading(false), 2000);
   };
 
   if (!mounted) return null;
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background p-4 relative overflow-hidden">
-      {/* Background Decorative Elements */}
       <div className="absolute top-0 left-0 w-full h-full opacity-5 pointer-events-none">
         <div className="absolute top-[-10%] left-[-5%] w-[40%] h-[40%] bg-primary rounded-full blur-[100px]" />
         <div className="absolute bottom-[-10%] right-[-5%] w-[40%] h-[40%] bg-secondary rounded-full blur-[100px]" />
@@ -148,7 +124,7 @@ export default function LoginPage() {
               {isLoading ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  {isSignUp ? 'Creating Account...' : 'Authenticating...'}
+                  {isSignUp ? 'Processing...' : 'Authenticating...'}
                 </>
               ) : (
                 isSignUp ? 'Register as Admin' : 'Access System'

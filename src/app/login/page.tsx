@@ -10,8 +10,9 @@ import { Label } from '@/components/ui/label';
 import { ShieldCheck, MapPin, Loader2 } from 'lucide-react';
 import { useAuth, useFirestore, useUser } from '@/firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
+import { setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -48,13 +49,14 @@ export default function LoginPage() {
         const userCredential = await createUserWithEmailAndPassword(auth, email, password);
         const newUser = userCredential.user;
 
-        // Create admin record in Firestore (DBAC)
-        await setDoc(doc(db, 'admins', newUser.uid), {
+        // Create admin record in Firestore (DBAC) - Non-blocking update
+        const adminRef = doc(db, 'admins', newUser.uid);
+        setDocumentNonBlocking(adminRef, {
           id: newUser.uid,
           username: email.split('@')[0], // Simple username generation
           email: email,
           createdAt: new Date().toISOString()
-        });
+        }, { merge: true });
 
         toast({
           title: "Admin account created",
@@ -68,13 +70,26 @@ export default function LoginPage() {
           description: "Login successful.",
         });
       }
-      router.push('/dashboard');
+      // Redirection logic in useEffect will handle movement to /dashboard
     } catch (error: any) {
-      console.error('Authentication failed', error);
+      // Avoid console.error to prevent dev environment overlays for handled errors
+      let errorMessage = "Failed to process request. Please check your credentials.";
+      
+      // Mapping Firebase Auth errors to user-friendly messages
+      if (error.code === 'auth/invalid-credential') {
+        errorMessage = "Invalid email or password. If you don't have an account, please sign up.";
+      } else if (error.code === 'auth/email-already-in-use') {
+        errorMessage = "This email is already registered. Please log in instead.";
+      } else if (error.code === 'auth/weak-password') {
+        errorMessage = "Password should be at least 6 characters.";
+      } else if (error.code === 'auth/user-not-found') {
+        errorMessage = "No administrator found with this email.";
+      }
+
       toast({
         variant: "destructive",
-        title: "Authentication Error",
-        description: error.message || "Failed to process request. Please check your credentials.",
+        title: isSignUp ? "Registration Failed" : "Authentication Error",
+        description: errorMessage,
       });
     } finally {
       setIsLoading(false);
@@ -100,7 +115,7 @@ export default function LoginPage() {
           </div>
           <CardTitle className="text-3xl font-bold tracking-tight text-primary">LandSecure GIS</CardTitle>
           <CardDescription className="text-muted-foreground">
-            {isSignUp ? 'Register a New Administrator Account' : 'Government Land Records Management System'}
+            {isSignUp ? 'New Administrator Registration' : 'Government Land Records Management'}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -133,22 +148,23 @@ export default function LoginPage() {
               {isLoading ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  {isSignUp ? 'Creating Account...' : 'Verifying...'}
+                  {isSignUp ? 'Creating Account...' : 'Authenticating...'}
                 </>
               ) : (
-                isSignUp ? 'Create Admin Account' : 'Access Dashboard'
+                isSignUp ? 'Register as Admin' : 'Access System'
               )}
             </Button>
           </form>
         </CardContent>
         <CardFooter className="flex flex-col items-center border-t pt-6 text-sm text-muted-foreground">
           <button 
+            type="button"
             onClick={() => setIsSignUp(!isSignUp)}
             className="text-primary font-medium hover:underline mb-4"
           >
-            {isSignUp ? 'Already have an account? Log in' : 'New Admin? Request Access / Sign Up'}
+            {isSignUp ? 'Already have an account? Log in' : 'New Admin? Create account here'}
           </button>
-          <p>© 2024 Digital Land Records Authority</p>
+          <p>© 2024 Digital Land Authority</p>
           <div className="flex items-center gap-1 mt-1">
             <MapPin className="w-3 h-3" />
             <span>GIS Integrated Monitoring</span>

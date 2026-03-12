@@ -1,3 +1,16 @@
 {
-  "placeholderImages": []
+  "placeholderImages": [
+    {
+      "id": "map-bg",
+      "description": "Satellite view of rural land parcels",
+      "imageUrl": "https://picsum.photos/seed/land1/1200/800",
+      "imageHint": "satellite land"
+    },
+    {
+      "id": "admin-avatar",
+      "description": "Professional admin profile picture",
+      "imageUrl": "https://picsum.photos/seed/admin/200/200",
+      "imageHint": "professional man"
+    }
+  ]
 }

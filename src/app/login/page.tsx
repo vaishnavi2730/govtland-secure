@@ -1,33 +1,87 @@
 
 "use client";
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { ShieldCheck, MapPin } from 'lucide-react';
+import { ShieldCheck, MapPin, Loader2 } from 'lucide-react';
+import { useAuth, useFirestore, useUser } from '@/firebase';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
+import { doc, setDoc } from 'firebase/firestore';
+import { useToast } from '@/hooks/use-toast';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState('');
+  const auth = useAuth();
+  const db = useFirestore();
+  const { user, isUserLoading } = useUser();
+  const { toast } = useToast();
+
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [mounted, setMounted] = useState(false);
 
-  const handleLogin = (e: React.FormEvent) => {
+  // Fix hydration issues by only rendering interactive content after mount
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  // Redirect if already logged in
+  useEffect(() => {
+    if (mounted && user && !isUserLoading) {
+      router.push('/dashboard');
+    }
+  }, [user, isUserLoading, router, mounted]);
+
+  const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    // Simple mock authentication
-    setTimeout(() => {
-      if (username === 'admin' && password === 'password123') {
-        router.push('/dashboard');
+
+    try {
+      if (isSignUp) {
+        // Create user in Firebase Auth
+        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+        const newUser = userCredential.user;
+
+        // Create admin record in Firestore (DBAC)
+        await setDoc(doc(db, 'admins', newUser.uid), {
+          id: newUser.uid,
+          username: email.split('@')[0], // Simple username generation
+          email: email,
+          createdAt: new Date().toISOString()
+        });
+
+        toast({
+          title: "Admin account created",
+          description: "You have been successfully registered as an administrator.",
+        });
       } else {
-        alert('Invalid credentials. Use admin / password123');
-        setIsLoading(false);
+        // Sign in existing user
+        await signInWithEmailAndPassword(auth, email, password);
+        toast({
+          title: "Welcome back",
+          description: "Login successful.",
+        });
       }
-    }, 1000);
+      router.push('/dashboard');
+    } catch (error: any) {
+      console.error('Authentication failed', error);
+      toast({
+        variant: "destructive",
+        title: "Authentication Error",
+        description: error.message || "Failed to process request. Please check your credentials.",
+      });
+    } finally {
+      setIsLoading(false);
+    }
   };
+
+  if (!mounted) return null;
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background p-4 relative overflow-hidden">
@@ -46,19 +100,21 @@ export default function LoginPage() {
           </div>
           <CardTitle className="text-3xl font-bold tracking-tight text-primary">LandSecure GIS</CardTitle>
           <CardDescription className="text-muted-foreground">
-            Government Land Records Management System
+            {isSignUp ? 'Register a New Administrator Account' : 'Government Land Records Management System'}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleLogin} className="space-y-4">
+          <form onSubmit={handleAuth} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="username">Username</Label>
+              <Label htmlFor="email">Email Address</Label>
               <Input
-                id="username"
-                placeholder="Enter admin username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                id="email"
+                type="email"
+                placeholder="admin@government.in"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
                 required
+                suppressHydrationWarning
               />
             </div>
             <div className="space-y-2">
@@ -70,14 +126,28 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
+                suppressHydrationWarning
               />
             </div>
             <Button className="w-full h-11 text-base font-semibold" type="submit" disabled={isLoading}>
-              {isLoading ? 'Verifying...' : 'Access Dashboard'}
+              {isLoading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  {isSignUp ? 'Creating Account...' : 'Verifying...'}
+                </>
+              ) : (
+                isSignUp ? 'Create Admin Account' : 'Access Dashboard'
+              )}
             </Button>
           </form>
         </CardContent>
         <CardFooter className="flex flex-col items-center border-t pt-6 text-sm text-muted-foreground">
+          <button 
+            onClick={() => setIsSignUp(!isSignUp)}
+            className="text-primary font-medium hover:underline mb-4"
+          >
+            {isSignUp ? 'Already have an account? Log in' : 'New Admin? Request Access / Sign Up'}
+          </button>
           <p>© 2024 Digital Land Records Authority</p>
           <div className="flex items-center gap-1 mt-1">
             <MapPin className="w-3 h-3" />

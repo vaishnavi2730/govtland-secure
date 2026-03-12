@@ -1,0 +1,194 @@
+{
+  "entities": {
+    "Admin": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Admin",
+      "type": "object",
+      "description": "Represents an administrator account with access to the LandSecure GIS system.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Admin entity."
+        },
+        "username": {
+          "type": "string",
+          "description": "Unique username for the administrator login."
+        }
+      },
+      "required": [
+        "id",
+        "username"
+      ]
+    },
+    "LandRecord": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "LandRecord",
+      "type": "object",
+      "description": "Stores detailed information about a government land parcel, including its location and status.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the LandRecord entity."
+        },
+        "district": {
+          "type": "string",
+          "description": "The district where the land is located."
+        },
+        "taluk": {
+          "type": "string",
+          "description": "The taluk (sub-district) where the land is located."
+        },
+        "village": {
+          "type": "string",
+          "description": "The village where the land is located."
+        },
+        "surveyNumber": {
+          "type": "string",
+          "description": "The official survey number assigned to the land parcel."
+        },
+        "landType": {
+          "type": "string",
+          "description": "The classification of the land, e.g., agricultural, forest, barren."
+        },
+        "landArea": {
+          "type": "number",
+          "description": "The total area of the land parcel, typically in square meters or acres."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "The geographical latitude coordinate of the land parcel's central point or a significant marker, used for GIS mapping."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "The geographical longitude coordinate of the land parcel's central point or a significant marker, used for GIS mapping."
+        },
+        "governmentDepartmentOwner": {
+          "type": "string",
+          "description": "The government department that officially owns or manages the land."
+        },
+        "landStatus": {
+          "type": "string",
+          "description": "The current status of the land, e.g., 'Vacant', 'Occupied', 'Encroached'. This status is monitored for alerts."
+        },
+        "remarks": {
+          "type": "string",
+          "description": "Any additional notes or comments about the land parcel."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp indicating when the land record was initially created.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "district",
+        "taluk",
+        "village",
+        "surveyNumber",
+        "landType",
+        "landArea",
+        "latitude",
+        "longitude",
+        "governmentDepartmentOwner",
+        "landStatus",
+        "createdAt"
+      ]
+    },
+    "Alert": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Alert",
+      "type": "object",
+      "description": "Stores information about detected encroachment alerts related to government land parcels.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Alert entity."
+        },
+        "landId": {
+          "type": "string",
+          "description": "Reference to the LandRecord entity that triggered this alert. (Relationship: LandRecord 1:N Alert)"
+        },
+        "alertMessage": {
+          "type": "string",
+          "description": "The generated descriptive message of the alert, often indicating encroachment details and location."
+        },
+        "alertTime": {
+          "type": "string",
+          "description": "Timestamp indicating when the alert was generated.",
+          "format": "date-time"
+        },
+        "status": {
+          "type": "string",
+          "description": "The current status of the alert, e.g., 'New', 'Acknowledged', 'Resolved'."
+        }
+      },
+      "required": [
+        "id",
+        "landId",
+        "alertMessage",
+        "alertTime",
+        "status"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/admins/{adminId}",
+        "definition": {
+          "entityName": "Admin",
+          "schema": {
+            "$ref": "#/backend/entities/Admin"
+          },
+          "description": "Stores documents representing authenticated administrators of the LandSecure GIS system. The document ID (`{adminId}`) corresponds directly to the Firebase Authentication UID of the administrator. This collection is crucial for Database-Backed Access Control (DBAC) to determine administrative privileges across the application. New admin signups will result in a document being created here.",
+          "params": [
+            {
+              "name": "adminId",
+              "description": "The unique Firebase Authentication UID of an administrator."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/landRecords/{landRecordId}",
+        "definition": {
+          "entityName": "LandRecord",
+          "schema": {
+            "$ref": "#/backend/entities/LandRecord"
+          },
+          "description": "Contains detailed information about government land parcels. All documents in this collection are accessible by any authenticated administrator. No specific denormalized authorization fields are required as access is system-wide for admins, supporting QAPs for list operations.",
+          "params": [
+            {
+              "name": "landRecordId",
+              "description": "The unique identifier for a specific land record."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/alerts/{alertId}",
+        "definition": {
+          "entityName": "Alert",
+          "schema": {
+            "$ref": "#/backend/entities/Alert"
+          },
+          "description": "Stores information about detected encroachment alerts. Documents in this collection include a 'landId' field to reference the associated LandRecord, but are stored as a top-level collection to facilitate easy querying of all alerts. Access is restricted to authenticated administrators, supporting QAPs for list operations.",
+          "params": [
+            {
+              "name": "alertId",
+              "description": "The unique identifier for a specific encroachment alert."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore structure is designed following the core principles of Authorization Independence, Structural Segregation, and DBAC (Database-Backed Access Control) to ensure a secure, scalable, and debuggable system for LandSecure GIS. The primary authorization mechanism revolves around identifying authenticated users as 'admins' via a dedicated collection.\n\n**Authorization Independence:**\n1.  **Admin Role Definition:** The core authorization context — whether a user is an administrator — is fully denormalized into the top-level `/admins/{adminId}` collection. Any security rule can determine if `request.auth.uid` is an administrator by performing a simple `.exists()` check on `'/admins/$(request.auth.uid)'`. This completely eliminates the need for `get()` calls to parent documents or any other document to ascertain a user's role, thus achieving Authorization Independence.\n2.  **Global Admin Access:** For `LandRecord` and `Alert` entities, access is granted to *any* authenticated administrator. Since these records are system-level assets rather than individually user-owned, there is no hierarchical authorization dependency from a child document to a specific parent's attributes (e.g., an `ownerId` on a `LandRecord` dictating access to its `Alerts`). All documents in `/landRecords` and `/alerts` collections will contain all necessary data fields for their respective entities, without needing to denormalize admin-specific ownership fields for access control purposes. The general admin check is sufficient.\n\n**Support for QAPs (Rules are not Filters):**\n1.  **Structural Segregation for Homogeneous Security:** All documents within the `/landRecords` collection share the same security posture: read/write access is restricted to authenticated administrators. Similarly, all documents in the `/alerts` collection are accessible only by administrators. This clear segregation ensures that security rules do not need to act as filters during `list` operations. When an admin requests a list of land records or alerts, the system can simply return all relevant documents, as the security rules would have already verified the user's admin status. No complex field-based filtering within rules is required, which dramatically simplifies rule logic and improves query performance.\n2.  **Explicit Role Collection:** The `/admins` collection provides a clear, enumerable set of authorized users. This explicitly defines who can access the core application data. Rules can consistently check for existence in this collection for any operation on sensitive data, guaranteeing that `list` operations, when performed by an authorized admin, will return a complete and permissible dataset.\n\n**New Admin Signup Feature:**\nTo support the 'sign up option for new admin', a user will first register via Firebase Authentication. Subsequently, their `uid` (matching `{adminId}`) will be used to create a document in the `/admins` collection. For robust security, this `create` operation on `/admins` should be tightly controlled by security rules, ideally requiring approval by an existing admin or a specific one-time registration flow to prevent arbitrary self-promotion to admin status. The structure itself facilitates this DBAC model effectively."
+  }
+}

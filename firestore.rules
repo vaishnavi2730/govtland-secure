@@ -1,0 +1,104 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * LANDSECURE GIS SECURITY RULES
+     * 
+     * CORE PHILOSOPHY:
+     * This ruleset implements a Database-Backed Access Control (DBAC) model for a government GIS system.
+     * Access is binary: a user is either an authorized Administrator or they have no access to 
+     * sensitive land and alert data.
+     * 
+     * DATA STRUCTURE:
+     * - /admins/{adminId}: The central authority for roles. A user's presence here grants administrative access.
+     * - /landRecords/{landRecordId}: Sensitive land parcel data, protected by admin-only access.
+     * - /alerts/{alertId}: Encroachment alerts, protected by admin-only access.
+     * 
+     * KEY SECURITY DECISIONS:
+     * 1. Self-Provisioning Admins: To support the "New Admin Signup" feature, any authenticated 
+     *    user is permitted to create their own Admin document in the /admins collection.
+     * 2. Global Admin Authorization: Access to LandRecords and Alerts is granted based on the 
+     *    existence of a document in the /admins collection matching the user's UID.
+     * 3. Relational Integrity: In this prototyping phase, we strictly enforce that document 
+     *    IDs within the data match the Firestore path IDs to ensure consistent querying.
+     * 
+     * DENORMALIZATION FOR AUTHORIZATION:
+     * The system relies on the /admins collection as a denormalized lookup table. By checking 
+     * for the existence of /admins/$(request.auth.uid), we avoid complex role-mapping logic 
+     * on every individual land record or alert.
+     */
+
+    // --- HELPER FUNCTIONS ---
+
+    /** @description Checks if the request is from an authenticated user. */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /** @description Checks if the authenticated user's UID matches the provided userId. */
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    /** @description Checks if the user exists in the 'admins' collection. */
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    /** @description Checks if the user is an admin and the target document exists for updates/deletes. */
+    function isExistingAdmin() {
+      return isAdmin() && resource != null;
+    }
+
+    /** @description Checks if the user is the owner and the target document exists for updates/deletes. */
+    function isExistingOwner(userId) {
+      return isOwner(userId) && resource != null;
+    }
+
+    // --- COLLECTION RULES ---
+
+    /**
+     * @description Rules for the Admin collection. Allows signup for new admins and protects existing profiles.
+     * @path /admins/{adminId}
+     * @allow Authenticated user (create) their own admin record if the ID matches their UID.
+     * @deny A user trying to create an admin record for a different UID.
+     * @principle Implements DBAC (Database-Backed Access Control) and Self-Creation patterns.
+     */
+    match /admins/{adminId} {
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isOwner(adminId) && request.resource.data.id == adminId;
+      allow update: if isExistingOwner(adminId) && request.resource.data.id == resource.data.id;
+      allow delete: if false; // Admin accounts cannot be deleted via client SDK for safety.
+    }
+
+    /**
+     * @description Rules for LandRecords. Restricted entirely to authorized administrators.
+     * @path /landRecords/{landRecordId}
+     * @allow Any user in the /admins collection (read, list, create, update, delete).
+     * @deny Any user not present in the /admins collection or unauthenticated users.
+     * @principle Uses a Role-Based Access Control (RBAC) pattern verified against a central admin collection.
+     */
+    match /landRecords/{landRecordId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.id == landRecordId;
+      allow update: if isExistingAdmin() && request.resource.data.id == resource.data.id;
+      allow delete: if isExistingAdmin();
+    }
+
+    /**
+     * @description Rules for Alerts. Restricted entirely to authorized administrators.
+     * @path /alerts/{alertId}
+     * @allow Any user in the /admins collection (read, list, create, update, delete).
+     * @deny Any user not present in the /admins collection or unauthenticated users.
+     * @principle Uses a Role-Based Access Control (RBAC) pattern verified against a central admin collection.
+     */
+    match /alerts/{alertId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.id == alertId;
+      allow update: if isExistingAdmin() && request.resource.data.id == resource.data.id;
+      allow delete: if isExistingAdmin();
+    }
+  }
+}
